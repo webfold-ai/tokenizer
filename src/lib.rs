@@ -1,4 +1,4 @@
-//! A tokenizer that is a fold.
+//! Count-fold tokenization and BPE artifact readers.
 //!
 //! Text in, token ids out, ids back to text — and the whole thing is one n-gram counter over a
 //! hash table. There is no `tokenizer.json`, no merge ranks, no oniguruma regex and no unsafe: the
@@ -11,6 +11,15 @@
 //! tok.train("the quick brown fox");
 //! assert_eq!(tok.decode(&tok.encode("the quick brown fox")), "the quick brown fox");
 //! ```
+//!
+//! # The artifact reader
+//!
+//! [`artifact`] is the other job a tokenizer has: reading a **foreign** tokenizer - a HuggingFace
+//! `tokenizer.json` (byte-level BPE, cl100k-style `Split`, or SentencePiece/Llama with byte
+//! fallback) or a GGUF tokenizer - lifted through `wirefold`'s JSON parser rather than hand-scanned.
+//! It is a different object from the count fold above: the fold is *our* model's vocabulary, learned
+//! by counting; the artifact is *someone else's* vocabulary, read as data. They live in one crate
+//! because both answer "text to ids", and they stay two types because they are not the same law.
 //!
 //! # The four faces
 //!
@@ -34,14 +43,17 @@
 //! # Guarantees
 //!
 //! - `#![forbid(unsafe_code)]`, and `missing_docs` is denied.
-//! - One dependency: [`apeiron`], for the table and its coordinate arithmetic.
+//! - The count fold uses [`apeiron`] for the table and its coordinate arithmetic.
 //! - `encode` then `decode` returns the input for any input the tokenizer has been trained on,
 //!   including input that ends mid-character.
-//! - No network, no files, no processes, no telemetry.
+//! - The count fold has no network, file, process or telemetry access. The artifact reader loads
+//!   the tokenizer file requested by its caller and parses it through `wirefold`.
 //!
 //! [`apeiron`]: https://github.com/webfold-ai/apeiron
 
 #![forbid(unsafe_code)]
+
+pub mod artifact;
 
 use apeiron::map::hashtrinity::Table as Store;
 // TokenId = u32 already implements the coordinate trait (via the int_monoid macro).

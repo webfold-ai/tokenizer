@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "apeiron"
 version = "0.1.0"
-source = "git+https://github.com/webfold-ai/apeiron?rev=09aa02b05825899556988cc29a3ce291b38798d6#09aa02b05825899556988cc29a3ce291b38798d6"
+source = "git+https://github.com/webfold-ai/apeiron?rev=e8dab3e1db6aa171c1981f75c59e46cfbc0e513a#e8dab3e1db6aa171c1981f75c59e46cfbc0e513a"
 dependencies = [
  "libc",
 ]
@@ -19,6 +19,15 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 [[package]]
 name = "tokenizer"
 version = "0.1.0"
+dependencies = [
+ "apeiron",
+ "wirefold",
+]
+
+[[package]]
+name = "wirefold"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/wirefold?rev=fdbad94b2ae9fbd9a03e5ade29fbc83529f7609f#fdbad94b2ae9fbd9a03e5ade29fbc83529f7609f"
 dependencies = [
  "apeiron",
 ]
