@@ -457,7 +457,7 @@ impl Tokenizer {
                 }
             }
         }
-        specials.sort_by(|a, b| b.0.len().cmp(&a.0.len())); // longest-match first
+        specials.sort_by_key(|a| std::cmp::Reverse(a.0.len())); // longest-match first
 
         let norms = field(&t, "normalizer").map(parse_norm).unwrap_or_default();
         let pre = detect_pretok(&t, &norms);
@@ -608,7 +608,7 @@ impl Tokenizer {
         let mut hit: Option<(usize, usize, u32)> = None; // (byte-pos, len, id)
         for (c, id) in &self.specials {
             if let Some(p) = text.find(c.as_str()) {
-                if hit.map_or(true, |(bp, _, _)| p < bp) {
+                if hit.is_none_or(|(bp, _, _)| p < bp) {
                     hit = Some((p, c.len(), *id));
                 }
             }
@@ -836,7 +836,7 @@ impl Tokenizer {
             let mut best: Option<(usize, u32)> = None;
             for i in 0..sym.len() - 1 {
                 if let Some(r) = self.rank_of(&sym[i], &sym[i + 1], &mut key) {
-                    if best.map_or(true, |(_, br)| r < br) {
+                    if best.is_none_or(|(_, br)| r < br) {
                         best = Some((i, r));
                     }
                 }
@@ -1137,6 +1137,125 @@ fn whitespace_run(chars: &[char], i: usize, out: &mut Vec<String>) -> usize {
     }
 }
 
+impl Tokenizer {
+    /// **Build a byte-level BPE tokenizer from the pieces a GGUF carries in its metadata** — the
+    /// same object [`Tokenizer::from_file`] builds, assembled from arrays instead of from a
+    /// `tokenizer.json` that a `.gguf` has no sibling for.
+    ///
+    /// A GGUF is self-contained by design: `tokenizer.ggml.tokens` is the vocab indexed BY ID,
+    /// `tokenizer.ggml.merges` the rank-ordered `"a b"` pairs, and `tokenizer.ggml.token_type` marks
+    /// which ids are control/user-defined rather than ordinary pieces. Serving a `.gguf` used to
+    /// panic reading `<model>.gguf/tokenizer.json`, a path that cannot exist.
+    ///
+    /// `pre` is the `tokenizer.ggml.pre` string. It selects the SPLITTING regime, and getting it
+    /// wrong is silent: the ids still decode, the text still reads, and the boundaries differ from
+    /// the declared vocabulary. The mapping is explicit and unknown families are refused.
+    ///
+    /// Scope: BYTE-LEVEL families only (`gpt2`-model GGUFs — Qwen, Llama-3, GPT-NeoX …). A
+    /// SentencePiece GGUF (`tokenizer.ggml.model == "llama"`) carries scores and a metaspace
+    /// normalizer this does not read, so it is REFUSED rather than approximated.
+    pub fn from_gguf_parts(
+        model: &str,
+        pre: &str,
+        tokens: Vec<String>,
+        merges: Vec<String>,
+        token_type: &[i32],
+    ) -> Tokenizer {
+        assert!(
+            model == "gpt2",
+            "from_gguf_parts: tokenizer.ggml.model is {model:?}, not \"gpt2\" — only byte-level BPE \
+             is built here; a SentencePiece GGUF carries scores and a metaspace normalizer this \
+             does not read, and approximating it would tokenize plausibly and differently"
+        );
+        let mut vocab: Table<String, u32> = Table::with_capacity(tokens.len());
+        for (id, t) in tokens.iter().enumerate() {
+            vocab.insert_with(t.clone(), id as u32, apeiron::map::hashtrinity::set);
+        }
+
+        let mut ranks: Table<String, u32> = Table::with_capacity(merges.len());
+        for (rank, m) in merges.iter().enumerate() {
+            let mut it = m.splitn(2, ' ');
+            let (a, b) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
+            assert!(
+                !a.contains(RANK_SEP) && !b.contains(RANK_SEP),
+                "merge {rank} piece contains U+0000, which the rank key uses as its separator"
+            );
+            let mut key = String::with_capacity(a.len() + 1 + b.len());
+            key.push_str(a);
+            key.push(RANK_SEP);
+            key.push_str(b);
+            ranks.insert_with(key, rank as u32, apeiron::map::hashtrinity::set);
+        }
+
+        // CONTROL (3) and USER_DEFINED (4) are ggml's marks for pieces matched literally in the raw
+        // text rather than reached through BPE — `<|im_start|>` and friends. Longest-match first,
+        // as `from_file` sorts its `added_tokens`.
+        let mut specials: Vec<(String, u32)> = tokens
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| matches!(token_type.get(*i), Some(3) | Some(4)))
+            .map(|(i, t)| (t.clone(), i as u32))
+            .collect();
+        specials.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
+
+        // The families that declare a regex split are cl100k-shaped; everything else is plain GPT-2
+        // byte-level. Named rather than guessed — a wrong choice here changes token BOUNDARIES while
+        // leaving every id decodable.
+        let pre = match pre {
+            // `qwen35` is its OWN family in llama.cpp (LLAMA_VOCAB_PRE_TYPE_QWEN35), and it differs
+            // from `qwen2` in exactly one way: `\p{M}` joins the letter class, so combining marks
+            // group with the letters they modify instead of splitting off. On ASCII the two regexes
+            // are identical, which is why code and English tokenize the same; text carrying
+            // combining marks (Devanagari, Arabic diacritics, decomposed accents) does not, and
+            // this arm is an approximation there rather than a match.
+            // `digit_cap` is READ from the family's own regex where the regex is known by name:
+            // Qwen's cl100k pattern is bare `\p{N}` (cap 1) — see the `PreTok::Cl100k` doc for the
+            // 2026-08-13 byte-diff against a live tokenizer — while Llama-3's is `\p{N}{1,3}`
+            // (cap 3). GGUF names only the family, so the cap rides the name, not a guess.
+            "llama3" | "llama-bpe" => PreTok::Cl100k { digit_cap: 3 },
+            "qwen2" | "qwen35" | "deepseek-llm" | "deepseek-coder" | "cl100k" | "gpt-4o"
+            | "smaug-bpe" => PreTok::Cl100k { digit_cap: 1 },
+            // `gpt2` is the name of the ACTUAL GPT-2 pre-tokenizer, not a synonym for "byte-level".
+            "gpt2" | "olmoe" | "dbrx" | "jais" => PreTok::Gpt2 {
+                individual_digits: false,
+            },
+            // ── AND ANY OTHER NAME IS A REFUSAL ──────────────────────────────────────────────────
+            // This arm used to be `_ => Gpt2`, and the comment above it already knew what that
+            // costs: "a wrong choice here changes token BOUNDARIES while leaving every id
+            // decodable." That is the worst shape a bug can have — the text round-trips perfectly,
+            // so nothing downstream can tell, and only the MODEL notices that it is being fed a
+            // segmentation it never saw in training.
+            //
+            other => panic!(
+                "tokenizer.ggml.pre = {other:?} is not a pre-tokenizer this build knows. Falling \
+back to GPT-2 boundaries would tokenize DECODABLY and DIFFERENTLY, which no downstream check can \
+see. Add the family (llama.cpp's `llama-vocab.cpp` names it) rather than guessing."
+            ),
+        };
+
+        let b2u = bytes_to_unicode();
+        let span = b2u.iter().map(|&c| c as usize).max().unwrap_or(0) + 1;
+        let mut u2b = vec![None; span].into_boxed_slice();
+        for (b, &c) in b2u.iter().enumerate() {
+            u2b[c as usize] = Some(b as u8);
+        }
+        Tokenizer {
+            vocab,
+            id_to_tok: tokens,
+            ranks,
+            specials,
+            b2u,
+            u2b,
+            pre,
+            norms: Vec::new(),
+            decs: vec![Dec::ByteLevel],
+            byte_fallback: false,
+            byte_tok: [None; 256],
+            unk_id: None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -1264,124 +1383,5 @@ mod tests {
         assert_eq!(strip_token("  hi ", ' ', 2, 1), "hi");
         assert_eq!(strip_token("hi", ' ', 1, 1), "hi");
         assert_eq!(strip_token("   ", ' ', 1, 0), "  ");
-    }
-}
-
-impl Tokenizer {
-    /// **Build a byte-level BPE tokenizer from the pieces a GGUF carries in its metadata** — the
-    /// same object [`Tokenizer::from_file`] builds, assembled from arrays instead of from a
-    /// `tokenizer.json` that a `.gguf` has no sibling for.
-    ///
-    /// A GGUF is self-contained by design: `tokenizer.ggml.tokens` is the vocab indexed BY ID,
-    /// `tokenizer.ggml.merges` the rank-ordered `"a b"` pairs, and `tokenizer.ggml.token_type` marks
-    /// which ids are control/user-defined rather than ordinary pieces. Serving a `.gguf` used to
-    /// panic reading `<model>.gguf/tokenizer.json`, a path that cannot exist.
-    ///
-    /// `pre` is the `tokenizer.ggml.pre` string. It selects the SPLITTING regime, and getting it
-    /// wrong is silent: the ids still decode, the text still reads, and the boundaries differ from
-    /// the declared vocabulary. The mapping is explicit and unknown families are refused.
-    ///
-    /// Scope: BYTE-LEVEL families only (`gpt2`-model GGUFs — Qwen, Llama-3, GPT-NeoX …). A
-    /// SentencePiece GGUF (`tokenizer.ggml.model == "llama"`) carries scores and a metaspace
-    /// normalizer this does not read, so it is REFUSED rather than approximated.
-    pub fn from_gguf_parts(
-        model: &str,
-        pre: &str,
-        tokens: Vec<String>,
-        merges: Vec<String>,
-        token_type: &[i32],
-    ) -> Tokenizer {
-        assert!(
-            model == "gpt2",
-            "from_gguf_parts: tokenizer.ggml.model is {model:?}, not \"gpt2\" — only byte-level BPE \
-             is built here; a SentencePiece GGUF carries scores and a metaspace normalizer this \
-             does not read, and approximating it would tokenize plausibly and differently"
-        );
-        let mut vocab: Table<String, u32> = Table::with_capacity(tokens.len());
-        for (id, t) in tokens.iter().enumerate() {
-            vocab.insert_with(t.clone(), id as u32, apeiron::map::hashtrinity::set);
-        }
-
-        let mut ranks: Table<String, u32> = Table::with_capacity(merges.len());
-        for (rank, m) in merges.iter().enumerate() {
-            let mut it = m.splitn(2, ' ');
-            let (a, b) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
-            assert!(
-                !a.contains(RANK_SEP) && !b.contains(RANK_SEP),
-                "merge {rank} piece contains U+0000, which the rank key uses as its separator"
-            );
-            let mut key = String::with_capacity(a.len() + 1 + b.len());
-            key.push_str(a);
-            key.push(RANK_SEP);
-            key.push_str(b);
-            ranks.insert_with(key, rank as u32, apeiron::map::hashtrinity::set);
-        }
-
-        // CONTROL (3) and USER_DEFINED (4) are ggml's marks for pieces matched literally in the raw
-        // text rather than reached through BPE — `<|im_start|>` and friends. Longest-match first,
-        // as `from_file` sorts its `added_tokens`.
-        let mut specials: Vec<(String, u32)> = tokens
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| matches!(token_type.get(*i), Some(3) | Some(4)))
-            .map(|(i, t)| (t.clone(), i as u32))
-            .collect();
-        specials.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
-
-        // The families that declare a regex split are cl100k-shaped; everything else is plain GPT-2
-        // byte-level. Named rather than guessed — a wrong choice here changes token BOUNDARIES while
-        // leaving every id decodable.
-        let pre = match pre {
-            // `qwen35` is its OWN family in llama.cpp (LLAMA_VOCAB_PRE_TYPE_QWEN35), and it differs
-            // from `qwen2` in exactly one way: `\p{M}` joins the letter class, so combining marks
-            // group with the letters they modify instead of splitting off. On ASCII the two regexes
-            // are identical, which is why code and English tokenize the same; text carrying
-            // combining marks (Devanagari, Arabic diacritics, decomposed accents) does not, and
-            // this arm is an approximation there rather than a match.
-            // `digit_cap` is READ from the family's own regex where the regex is known by name:
-            // Qwen's cl100k pattern is bare `\p{N}` (cap 1) — see the `PreTok::Cl100k` doc for the
-            // 2026-08-13 byte-diff against a live tokenizer — while Llama-3's is `\p{N}{1,3}`
-            // (cap 3). GGUF names only the family, so the cap rides the name, not a guess.
-            "llama3" | "llama-bpe" => PreTok::Cl100k { digit_cap: 3 },
-            "qwen2" | "qwen35" | "deepseek-llm" | "deepseek-coder" | "cl100k" | "gpt-4o"
-            | "smaug-bpe" => PreTok::Cl100k { digit_cap: 1 },
-            // `gpt2` is the name of the ACTUAL GPT-2 pre-tokenizer, not a synonym for "byte-level".
-            "gpt2" | "olmoe" | "dbrx" | "jais" => PreTok::Gpt2 {
-                individual_digits: false,
-            },
-            // ── AND ANY OTHER NAME IS A REFUSAL ──────────────────────────────────────────────────
-            // This arm used to be `_ => Gpt2`, and the comment above it already knew what that
-            // costs: "a wrong choice here changes token BOUNDARIES while leaving every id
-            // decodable." That is the worst shape a bug can have — the text round-trips perfectly,
-            // so nothing downstream can tell, and only the MODEL notices that it is being fed a
-            // segmentation it never saw in training.
-            //
-            other => panic!(
-                "tokenizer.ggml.pre = {other:?} is not a pre-tokenizer this build knows. Falling \
-back to GPT-2 boundaries would tokenize DECODABLY and DIFFERENTLY, which no downstream check can \
-see. Add the family (llama.cpp's `llama-vocab.cpp` names it) rather than guessing."
-            ),
-        };
-
-        let b2u = bytes_to_unicode();
-        let span = b2u.iter().map(|&c| c as usize).max().unwrap_or(0) + 1;
-        let mut u2b = vec![None; span].into_boxed_slice();
-        for (b, &c) in b2u.iter().enumerate() {
-            u2b[c as usize] = Some(b as u8);
-        }
-        Tokenizer {
-            vocab,
-            id_to_tok: tokens,
-            ranks,
-            specials,
-            b2u,
-            u2b,
-            pre,
-            norms: Vec::new(),
-            decs: vec![Dec::ByteLevel],
-            byte_fallback: false,
-            byte_tok: [None; 256],
-            unk_id: None,
-        }
     }
 }

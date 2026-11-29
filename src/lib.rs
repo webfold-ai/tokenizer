@@ -53,6 +53,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod artifact;
+
 use apeiron::map::hashtrinity::Table as Store;
 // TokenId = u32 already implements the coordinate trait (via the int_monoid macro).
 
@@ -287,6 +289,3 @@ mod tests {
         }
     }
 }
-
-#[allow(missing_docs)] // a moved reader: its API is the artifact's, documented in `artifact.rs`
-pub mod artifact;
