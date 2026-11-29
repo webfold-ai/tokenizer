@@ -13,7 +13,7 @@ categories = ["text-processing"]
 exclude = ["/.github", "/deny.toml"]
 
 [dependencies]
-apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "09aa02b05825899556988cc29a3ce291b38798d6" }
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "e8dab3e1db6aa171c1981f75c59e46cfbc0e513a" }
 
 [lints.rust]
 missing_docs = "deny"
