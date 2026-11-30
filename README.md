@@ -1,5 +1,7 @@
 # tokenizer
 
+![tokenizer](assets/social-card.png)
+
 A Rust library that learns a vocabulary from your text, turns text into token ids, and turns ids back into the same text. It also predicts the next token from counts.
 
 ## Status
