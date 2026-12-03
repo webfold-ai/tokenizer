@@ -44,7 +44,7 @@ weakens a lint, skips a test or adds an `#[allow]` without a reason in the attri
 ## Commits
 
 - One logical change per commit, with a message that says what changed and why.
-- Sign off your commits (`git commit -s`): `Signed-off-by: Your Name <you@example.com>`.
+- Follow the [commit sign-off instructions](#commit-sign-off).
 - Do not rewrite history that has been reviewed. Add commits; the maintainer squashes on merge.
 - Never commit generated output, editor state, or a `Cargo.lock` change you did not intend.
 
@@ -60,3 +60,23 @@ The default branch is protected: no force pushes, no deletions, and CI must pass
 
 Bugs and feature requests: open an issue with the template. Security: **do not open an issue** - see
 [`SECURITY.md`](SECURITY.md).
+
+## Commit sign-off
+
+For new contributions, read the [Developer Certificate of Origin 1.1](DCO) and add your own sign-off to each commit you submit. Contributions stay under the existing open-source license applicable to the files. You retain your copyright. The DCO requires no separate CLA, copyright assignment, additional patent waiver or general permission to relicense your work.
+
+Sign only when you can certify one of clauses (a)–(c) and acknowledge clause (d). Check any employer or third-party rights that affect your authority to submit the work. Use your own contributor details with Git:
+
+```sh
+git commit -s
+```
+
+Git adds a trailer like this fictional example:
+
+```text
+Signed-off-by: Example Contributor <contributor@example.invalid>
+```
+
+For your own most recent unpublished commit, use `git commit --amend --no-edit -s`. For a shared branch or an open pull request, ask a maintainer how to correct a missing sign-off while preserving shared history. Only the contributor can certify their authority. Never add a sign-off on behalf of another person or automatically sign third-party, bot or AI-assisted work.
+
+The trailer records this certification. Cryptographic signing, tests, review and security reporting follow the repository's existing procedures. The policy applies prospectively and leaves earlier commits and agreements intact.
