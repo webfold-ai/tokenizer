@@ -11,14 +11,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "apeiron"
-version = "0.1.0"
-source = "git+https://github.com/webfold-ai/apeiron?rev=e8dab3e1db6aa171c1981f75c59e46cfbc0e513a#e8dab3e1db6aa171c1981f75c59e46cfbc0e513a"
-dependencies = [
- "libc",
-]
-
-[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -28,14 +20,14 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 name = "tokenizer"
 version = "0.1.0"
 dependencies = [
- "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?tag=v0.1.0)",
+ "apeiron",
  "wirefold",
 ]
 
 [[package]]
 name = "wirefold"
-version = "0.1.0"
-source = "git+https://github.com/webfold-ai/wirefold?rev=fdbad94b2ae9fbd9a03e5ade29fbc83529f7609f#fdbad94b2ae9fbd9a03e5ade29fbc83529f7609f"
+version = "0.1.1"
+source = "git+https://github.com/webfold-ai/wirefold?tag=v0.1.1#a54e4a7d91e573859e712ac2f14752a369dfb6bd"
 dependencies = [
- "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=e8dab3e1db6aa171c1981f75c59e46cfbc0e513a)",
+ "apeiron",
 ]
