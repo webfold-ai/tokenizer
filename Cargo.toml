@@ -15,7 +15,7 @@ exclude = ["/.github", "/deny.toml"]
 [dependencies]
 # Match the revisions already used by the modelfold consumer.
 wirefold = { version = "0.1.0", git = "https://github.com/webfold-ai/wirefold", rev = "fdbad94b2ae9fbd9a03e5ade29fbc83529f7609f", default-features = false, features = ["syntax"] }
-apeiron = { version = "0.1.0", git = "https://github.com/webfold-ai/apeiron", rev = "e8dab3e1db6aa171c1981f75c59e46cfbc0e513a" }
+apeiron = { git = "https://github.com/webfold-ai/apeiron", tag = "v0.1.0" }
 
 [lints.rust]
 missing_docs = "deny"
