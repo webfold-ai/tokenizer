@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The `qwen4` GGUF pre-tokenizer family in `Tokenizer::from_gguf_parts`: the
+  `[\p{L}\p{M}]` letter class (`marks`) plus llama.cpp's `ignore_merges` rule — a pre-split
+  piece that is already a vocabulary token is emitted as its own id, without merges.
+  A `tokenizer.json` whose declared split regex carries `\p{M}` now reads `marks` off the
+  regex the same way.
+
+### Changed
+
+- `qwen35` is no longer approximated as plain cl100k: it now carries the exact
+  `[\p{L}\p{M}]` split (identical to qwen2 on ASCII, different where combining marks ride
+  base letters).
+
 ## [0.1.0]
 
 ### Added
