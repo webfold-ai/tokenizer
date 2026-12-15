@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "apeiron"
-version = "0.1.0"
-source = "git+https://github.com/webfold-ai/apeiron?tag=v0.1.0#71bafb5e7faaabf9913bf8540edb419b2bc07dfd"
+version = "0.2.0"
+source = "git+https://github.com/webfold-ai/apeiron?tag=v0.2.0#e98d525f3cbe10f8a2a93bf21af235bfc750235e"
 dependencies = [
  "libc",
 ]
@@ -26,8 +26,8 @@ dependencies = [
 
 [[package]]
 name = "wirefold"
-version = "0.1.1"
-source = "git+https://github.com/webfold-ai/wirefold?tag=v0.1.1#a54e4a7d91e573859e712ac2f14752a369dfb6bd"
+version = "0.2.1"
+source = "git+https://github.com/webfold-ai/wirefold?tag=v0.2.1#2e45322947c5883f6202728778f16807feb873af"
 dependencies = [
  "apeiron",
 ]
